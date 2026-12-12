@@ -1,0 +1,6 @@
+{
+  "name": "Surco Directo",
+  "description": "Plataforma de comercio agrícola directo entre productores independientes y compradores con custodia Escrow, pagos PSE, mapas abiertos y privacidad del productor.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
