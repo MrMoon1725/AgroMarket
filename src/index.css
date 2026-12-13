@@ -16,6 +16,7 @@
   --brand-primary-hover: #14482c;
   --brand-primary-fg: #ffffff;
   --brand-tint: #e8f3ec;
+  --brand-accent: #d97706;
   --status-success: #15803d;
   --status-success-bg: #edf8f1;
   --status-warning: #b45309;
@@ -25,6 +26,7 @@
   --status-danger: #b91c1c;
   --status-danger-bg: #fef0f0;
   --scrim-media: rgba(13, 17, 15, 0.78);
+  --shadow-surface: 0 1px 2px rgba(18, 24, 20, 0.05), 0 4px 12px -4px rgba(18, 24, 20, 0.06);
   --shadow-overlay: 0 12px 32px -8px rgba(18, 24, 20, 0.14);
 }
 
@@ -43,6 +45,7 @@
   --brand-primary-hover: #42be7d;
   --brand-primary-fg: #07160e;
   --brand-tint: #142d20;
+  --brand-accent: #fbbf24;
   --status-success: #4ade80;
   --status-success-bg: #10281b;
   --status-warning: #fbbf24;
@@ -52,6 +55,7 @@
   --status-danger: #f87171;
   --status-danger-bg: #2e1517;
   --scrim-media: rgba(13, 17, 15, 0.84);
+  --shadow-surface: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px -4px rgba(0, 0, 0, 0.45);
   --shadow-overlay: 0 16px 40px -8px rgba(0, 0, 0, 0.55);
 }
 

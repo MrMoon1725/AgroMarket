@@ -137,6 +137,9 @@ export function BuyerAddressesPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm('¿Seguro que deseas eliminar esta dirección de entrega?')) {
+      return;
+    }
     try {
       await apiFetch(`/api/buyer/addresses/${id}`, { method: 'DELETE' });
       toast.success('Dirección eliminada.');

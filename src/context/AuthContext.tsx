@@ -1,7 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { getRedirectResult, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { apiFetch, setAccessToken } from '../lib/api.ts';
-import { firebaseAuth, googleAuthProvider } from '../lib/firebase.ts';
+import {
+  firebaseAuth,
+  formatFirebaseAuthError,
+  googleAuthProvider,
+} from '../lib/firebase.ts';
 import { useTheme, type ThemePreference } from './ThemeContext.tsx';
 import type { UserRole } from '../domain/rules.ts';
 
@@ -47,12 +51,20 @@ export interface RegisterInput {
   municipality?: string;
 }
 
+export interface PendingGoogleOnboarding {
+  idToken: string;
+  email: string;
+  fullName: string;
+}
+
 interface AuthContextValue {
   user: SessionUser | null;
   isLoading: boolean;
   cartCount: number;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  pendingGoogleOnboarding: PendingGoogleOnboarding | null;
+  clearPendingGoogleOnboarding: () => void;
   login: (
     email: string,
     password: string,
@@ -69,6 +81,8 @@ interface AuthContextValue {
   }) => Promise<
     | { needsRoleSelection: true; email: string; fullName: string; idToken: string }
     | { needsRoleSelection: false; user: SessionUser }
+    | { redirecting: true }
+    | { cancelled: true }
   >;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -108,7 +122,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [cartCount, setCartCount] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pendingGoogleOnboarding, setPendingGoogleOnboarding] =
+    useState<PendingGoogleOnboarding | null>(null);
   const { setThemePreference } = useTheme();
+
+  const clearPendingGoogleOnboarding = useCallback(() => {
+    setPendingGoogleOnboarding(null);
+  }, []);
 
   const applyAuthenticatedUser = useCallback(
     (nextUser: SessionUser, token: string) => {
@@ -144,6 +164,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
       }
       setIsLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [applyAuthenticatedUser]);
+
+  // Complete Google Sign-In when returning from signInWithRedirect fallback
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const result = await getRedirectResult(firebaseAuth);
+        if (!active || !result?.user) return;
+        const idToken = await result.user.getIdToken();
+        const res = await apiFetch<
+          | { needsRoleSelection: true; email: string; fullName: string }
+          | { needsRoleSelection?: false; accessToken: string; user: SessionUser }
+        >('/api/auth/firebase', {
+          method: 'POST',
+          body: JSON.stringify({ idToken }),
+          skipAuthRefresh: true,
+        });
+        if (!active) return;
+        if ('needsRoleSelection' in res && res.needsRoleSelection) {
+          setPendingGoogleOnboarding({
+            idToken,
+            email: res.email,
+            fullName: res.fullName,
+          });
+        } else {
+          setPendingGoogleOnboarding(null);
+          applyAuthenticatedUser(res.user, res.accessToken);
+        }
+      } catch {
+        // Ignore redirect check errors when no redirect flow occurred
+      }
     })();
     return () => {
       active = false;
@@ -227,8 +283,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }) => {
       let idToken = extra?.cachedIdToken;
       if (!idToken) {
-        const credential = await signInWithPopup(firebaseAuth, googleAuthProvider);
-        idToken = await credential.user.getIdToken();
+        try {
+          const credential = await signInWithPopup(firebaseAuth, googleAuthProvider);
+          idToken = await credential.user.getIdToken();
+        } catch (err) {
+          const code =
+            typeof err === 'object' && err !== null && 'code' in err
+              ? String((err as { code?: unknown }).code || '')
+              : '';
+          if (
+            code === 'auth/popup-blocked' ||
+            code === 'auth/operation-not-supported-in-this-environment'
+          ) {
+            await signInWithRedirect(firebaseAuth, googleAuthProvider);
+            return { redirecting: true as const };
+          }
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            return { cancelled: true as const };
+          }
+          throw new Error(formatFirebaseAuthError(err));
+        }
       }
       const res = await apiFetch<
         | { needsRoleSelection: true; email: string; fullName: string }
@@ -247,14 +321,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
       if ('needsRoleSelection' in res && res.needsRoleSelection) {
-        return {
-          needsRoleSelection: true as const,
+        const pending = {
+          idToken,
           email: res.email,
           fullName: res.fullName,
-          idToken,
+        };
+        setPendingGoogleOnboarding(pending);
+        return {
+          needsRoleSelection: true as const,
+          ...pending,
         };
       }
 
+      setPendingGoogleOnboarding(null);
       applyAuthenticatedUser(res.user, res.accessToken);
       return { needsRoleSelection: false as const, user: res.user };
     },
@@ -299,6 +378,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         cartCount,
         settingsOpen,
         setSettingsOpen,
+        pendingGoogleOnboarding,
+        clearPendingGoogleOnboarding,
         login,
         verifyLoginOtp,
         register,

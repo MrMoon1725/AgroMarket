@@ -197,6 +197,9 @@ export function ProducerInventoryPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm('¿Seguro que deseas eliminar este lote agrícola? Esta acción no se puede deshacer.')) {
+      return;
+    }
     try {
       await apiFetch(`/api/producer/products/${id}`, { method: 'DELETE' });
       toast.success('Lote eliminado.');

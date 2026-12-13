@@ -264,6 +264,19 @@ producerRouter.delete('/products/:id', async (req: AuthenticatedRequest, res) =>
     return;
   }
   try {
+    const [referencedItem] = await db
+      .select({ id: orderItems.id })
+      .from(orderItems)
+      .where(eq(orderItems.productId, productId))
+      .limit(1);
+
+    if (referencedItem) {
+      res.status(409).json({
+        error: 'Este lote ya tiene pedidos asociados; puedes pausarlo en lugar de eliminarlo.',
+      });
+      return;
+    }
+
     const deleted = await db
       .delete(products)
       .where(and(eq(products.id, productId), eq(products.producerId, req.auth!.userId)))
@@ -275,8 +288,8 @@ producerRouter.delete('/products/:id', async (req: AuthenticatedRequest, res) =>
     res.json({ ok: true });
   } catch (error) {
     console.error('DELETE /producer/products/:id error:', error);
-    res.status(409).json({
-      error: 'Este lote ya tiene pedidos asociados; puedes pausarlo en lugar de eliminarlo.',
+    res.status(500).json({
+      error: 'No fue posible eliminar el lote.',
     });
   }
 });

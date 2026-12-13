@@ -422,11 +422,19 @@ authRouter.post('/firebase', authRateLimit, async (req, res) => {
       .limit(1);
 
     if (existing) {
+      const nextAvatar = existing.avatarUrl || decoded.picture || null;
       await db
         .update(users)
-        .set({ firebaseUid: decoded.uid, updatedAt: new Date() })
+        .set({
+          firebaseUid: decoded.uid,
+          avatarUrl: nextAvatar,
+          updatedAt: new Date(),
+        })
         .where(eq(users.id, existing.id));
-      const session = await issueSession(req as AuthenticatedRequest, res, existing);
+      const session = await issueSession(req as AuthenticatedRequest, res, {
+        ...existing,
+        avatarUrl: nextAvatar,
+      });
       res.json(session);
       return;
     }

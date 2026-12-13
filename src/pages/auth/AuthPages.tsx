@@ -18,6 +18,29 @@ import {
 import { ApiError } from '../../lib/api.ts';
 import { Button, Field, Input, OtpInput, Select } from '../../components/ui/Primitives.tsx';
 
+function GoogleGlyph() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.37 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 function AuthShell({
   title,
   subtitle,
@@ -57,7 +80,14 @@ function AuthShell({
 }
 
 export function LoginPage() {
-  const { user, login, verifyLoginOtp, signInWithGoogle } = useAuth();
+  const {
+    user,
+    login,
+    verifyLoginOtp,
+    signInWithGoogle,
+    pendingGoogleOnboarding,
+    clearPendingGoogleOnboarding,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -70,11 +100,6 @@ export function LoginPage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
 
   // Google Sign-In immutable role completion state
-  const [googlePending, setGooglePending] = useState<{
-    idToken: string;
-    email: string;
-    fullName: string;
-  } | null>(null);
   const [googleRole, setGoogleRole] = useState<UserRole>('BUYER');
   const [googlePhone, setGooglePhone] = useState('');
   const [googleFarm, setGoogleFarm] = useState('');
@@ -135,13 +160,17 @@ export function LoginPage() {
     try {
       setSubmitting(true);
       const res = await signInWithGoogle();
-      if (res.needsRoleSelection) {
-        setGooglePending({
-          idToken: res.idToken,
-          email: res.email,
-          fullName: res.fullName,
-        });
-      } else {
+      if ('redirecting' in res && res.redirecting) {
+        toast.info('Redirigiendo a Google para continuar...');
+        return;
+      }
+      if ('cancelled' in res && res.cancelled) {
+        return;
+      }
+      if ('needsRoleSelection' in res && res.needsRoleSelection) {
+        return;
+      }
+      if ('user' in res) {
         toast.success(`Bienvenido, ${res.user.fullName}.`);
         navigate(getRoleHomePath(res.user.role), { replace: true });
       }
@@ -156,11 +185,11 @@ export function LoginPage() {
 
   const handleCompleteGoogleOnboarding = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!googlePending) return;
+    if (!pendingGoogleOnboarding) return;
     try {
       setSubmitting(true);
       const res = await signInWithGoogle({
-        cachedIdToken: googlePending.idToken,
+        cachedIdToken: pendingGoogleOnboarding.idToken,
         role: googleRole,
         phone: googlePhone,
         ...(googleRole === 'PRODUCER'
@@ -171,7 +200,7 @@ export function LoginPage() {
             }
           : {}),
       });
-      if (!res.needsRoleSelection) {
+      if ('user' in res) {
         toast.success('Cuenta configurada correctamente.');
         navigate(getRoleHomePath(res.user.role), { replace: true });
       }
@@ -229,11 +258,11 @@ export function LoginPage() {
     );
   }
 
-  if (googlePending) {
+  if (pendingGoogleOnboarding) {
     return (
       <AuthShell
         title="Elige tu rol permanente"
-        subtitle={`Cuenta Google: ${googlePending.email}. Tu rol es inmutable después de crear la cuenta.`}
+        subtitle={`Cuenta Google: ${pendingGoogleOnboarding.email}. Tu rol es inmutable después de crear la cuenta.`}
       >
         <form onSubmit={(e) => void handleCompleteGoogleOnboarding(e)} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -315,7 +344,7 @@ export function LoginPage() {
           <Button type="submit" fullWidth size="lg" loading={submitting}>
             Confirmar rol y continuar
           </Button>
-          <Button variant="ghost" fullWidth onClick={() => setGooglePending(null)}>
+          <Button variant="ghost" fullWidth onClick={clearPendingGoogleOnboarding}>
             Cancelar
           </Button>
         </form>
@@ -371,6 +400,7 @@ export function LoginPage() {
           disabled={submitting}
           onClick={() => void handleGoogleSignIn()}
         >
+          <GoogleGlyph />
           Continuar con Google
         </Button>
 
@@ -389,7 +419,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { user, register } = useAuth();
+  const { user, register, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -427,6 +457,34 @@ export function RegisterPage() {
       navigate(getRoleHomePath(created.role), { replace: true });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'No fue posible crear la cuenta.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleRegister = async () => {
+    try {
+      setSubmitting(true);
+      const res = await signInWithGoogle();
+      if ('redirecting' in res && res.redirecting) {
+        toast.info('Redirigiendo a Google para continuar...');
+        return;
+      }
+      if ('cancelled' in res && res.cancelled) {
+        return;
+      }
+      if ('needsRoleSelection' in res && res.needsRoleSelection) {
+        navigate('/auth/login');
+        return;
+      }
+      if ('user' in res) {
+        toast.success(`Bienvenido, ${res.user.fullName}.`);
+        navigate(getRoleHomePath(res.user.role), { replace: true });
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'No fue posible registrarse con Google.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -509,11 +567,30 @@ export function RegisterPage() {
           <Button
             fullWidth
             size="lg"
-            disabled={!role}
+            disabled={!role || submitting}
             data-testid="register-step1-next"
             onClick={() => setStep(2)}
           >
             Continuar como {role === 'PRODUCER' ? 'Productor' : role === 'BUYER' ? 'Comprador' : '...'}
+          </Button>
+
+          <div className="relative my-3 flex items-center justify-center">
+            <span className="absolute inset-x-0 top-1/2 h-px bg-[var(--border-hairline)]" />
+            <span className="relative bg-[var(--bg-surface)] px-3 text-xs text-[var(--fg-muted)]">
+              o regístrate con
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            fullWidth
+            size="md"
+            disabled={submitting}
+            onClick={() => void handleGoogleRegister()}
+          >
+            <GoogleGlyph />
+            Continuar con Google
           </Button>
 
           <p className="pt-1 text-center text-sm text-[var(--fg-secondary)]">
